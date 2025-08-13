@@ -2,6 +2,7 @@ from parser.filetime import *
 import parser.constructs as constructs
 from parser.construct_wrapper import wrapper 
 from construct import *
+import gc
 from uuid import uuid4
 import re
 from copy import deepcopy 
@@ -40,7 +41,6 @@ class RecFile:
 @wrapper
 class PatientInfo:
     construct = constructs.PatientInfo
-    _default = {'study_date_time': constructs.FTTimestamp(dt_to_ft(datetime.now()))}
 
     def __post_init__(self):
         self._study_name = None
@@ -453,6 +453,35 @@ class EPDBFile:
         total_duration = sum(duration)
         average_power = sum([i * j for i, j in zip(duration, powers)]) / total_duration
         return {'total_ablation': total_duration, 'average_power': average_power}
+
+    def procedure_duration(self):
+        """ Estimate procedure duration using time between first and last events"""
+        import numpy as np
+        from sklearn.cluster import DBSCAN
+        # List all timestamps
+        timestamps = {ts for ts in gc.get_objects() if isinstance(ts, constructs.FTTimestamp)}
+        
+        # Remove those that do not correspond to procedure events
+        timestamps.remove(self.patient_info.date_of_birth)
+        timestamps.remove(self.patient_info.study_date_time)
+        timestamps.remove(self.other_info.procedure_date)
+        for ud in self.unknown_dates:
+            timestamps.remove(ud.TS1)
+            timestamps.remove(ud.TS2)
+        
+        # Get timestamp values in seconds and put into numpy array
+        timestamps = np.asarray([ts.value / 10**7 for ts in timestamps]).reshape(-1, 1)
+
+        # Perform clustering to exlude potential residual outliers
+        model = DBSCAN(eps=3600, min_samples=3)
+        labels = model.fit_predict(timestamps)
+        unique_labels, label_counts = np.unique(labels, return_counts=True)
+        best_cluster = unique_labels[label_counts.argmax()]
+        timestamps = timestamps[labels == best_cluster]
+
+        # Compute time delta
+        delta = timestamps.max() - timestamps.min()
+        return delta
 
     def export_events(self):
         events = [i.export_event() for i in self.walk()]

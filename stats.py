@@ -21,8 +21,13 @@ def main():
         sys.exit(1)
     
     # Get statistics
-    # Procedure duration
+    # Ablation stats
+    stats = epdb.ablation_stats()
     
+    # Procedure duration
+    stats['procedure_duration'] = epdb.procedure_duration()
+
+    print(stats)
 
 if __name__ == "__main__":
     main()
